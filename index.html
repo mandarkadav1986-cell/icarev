@@ -1,0 +1,928 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EyeCare Assistant</title>
+    
+    <!-- 1. Tailwind CSS for styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- 2. Embedded Web App Manifest for PWA "Install" functionality -->
+    <link rel="manifest" href="data:application/json;base64,ewogICJuYW1lIjogIkV5ZUNhcmUgQXNzaXN0YW50IiwKICAic2hvcnRfbmFtZSI6ICJFeWVDYXJlIiwKICAic3RhcnRfdXJsIjogIi4iLAogICJkaXNwbGF5IjogInN0YW5kYWxvbmUiLAogICJiYWNrZ3JvdW5kX2NvbG9yIjogIiNmN2ZhZmMiLAogICJ0aGVtZV9jb2xvciI6ICIjMmI2N2UzIiwKICAiaWNvbnMiOiBbCiAgICB7CiAgICAgICJzcmMiOiAiaHR0cHM6Ly9wbGFjZWhvbGQuYm8vMTkyeDE5Mi8yYjY3ZTMvRkZGRkZGP3RleHQ9RWV5ZSIsCiAgICAgICJzaXplcyI6ICIxOTJ4MTkyIiwKICAgICAgInR5cGUiOiAiaW1jZS9wbmciLAogICAgICAInB1cnBvc2UiOiAiYW55IG1hc2thYmxlIgogICAgfSwKICAgIHsKICAgICAgInNyYyI6ICJodHRwczovL3BsYWNlaG9sZC5jby81MTJ4NTEyLzJiNjdlMy9GRkZGRkY/dGV4dD1FZXllIiwKICAgICAgInNpemVzIjogIjUxMng1MTIiLAogICAgICAidHlwZSI6ICJpbWFnZS9wbmciLAogICAgICAicHVycG9zZSI6ICJhbnkgbWFza2FibGUiCiAgICB9CiAgXQp9">
+
+    <!-- 3. Firebase SDK Imports -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { 
+            getAuth, 
+            signInAnonymously, 
+            signInWithCustomToken, 
+            onAuthStateChanged 
+        } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { 
+            getFirestore, 
+            doc, 
+            getDoc, 
+            setDoc,
+            setLogLevel
+        } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // Make Firebase functions globally accessible for our script
+        window.firebase = {
+            initializeApp,
+            getAuth,
+            signInAnonymously,
+            signInWithCustomToken,
+            onAuthStateChanged,
+            getFirestore,
+            doc,
+            getDoc,
+            setDoc,
+            setLogLevel
+        };
+    </script>
+
+    <!-- 4. Custom Styles and Font -->
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+        
+        body {
+            font-family: 'Inter', sans-serif;
+            -webkit-tap-highlight-color: transparent; /* Remove tap highlight on mobile */
+        }
+        
+        /* Simple page transition */
+        .page {
+            animation: fadeIn 0.3s ease-in-out;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        /* Styling for the active bottom nav button */
+        .nav-btn.active {
+            color: #2b67e3; /* Tailwind's blue-600 */
+        }
+
+        /* Custom scrollbar for chat */
+        .chat-container::-webkit-scrollbar {
+            width: 4px;
+        }
+        .chat-container::-webkit-scrollbar-thumb {
+            background-color: #cbd5e1;
+            border-radius: 20px;
+        }
+
+        /* Loading indicator styles */
+        .loading-dot {
+            animation: bounce 1s infinite;
+        }
+        .loading-dot:nth-child(2) { animation-delay: 0.1s; }
+        .loading-dot:nth-child(3) { animation-delay: 0.2s; }
+
+        @keyframes bounce {
+            0%, 80%, 100% { transform: scale(0); }
+            40% { transform: scale(1.0); }
+        }
+
+        /* Ensure links in chat are styled */
+        .chat-message a {
+            color: #2563eb;
+            text-decoration: underline;
+        }
+
+        /* Microphone button pulse animation */
+        @keyframes pulse {
+            0%, 100% {
+                box-shadow: 0 0 0 0 rgba(43, 103, 227, 0.4);
+            }
+            70% {
+                box-shadow: 0 0 0 15px rgba(43, 103, 227, 0);
+            }
+        }
+        .mic-listening {
+            animation: pulse 2s infinite;
+        }
+    </style>
+</head>
+
+<body class="bg-gray-100">
+
+    <!-- Main App Container -->
+    <div id="app" class="max-w-lg mx-auto bg-white min-h-screen shadow-2xl flex flex-col relative">
+
+        <!-- App Header -->
+        <header class="bg-gradient-to-r from-blue-600 to-blue-500 text-white p-4 shadow-md flex items-center space-x-3 sticky top-0 z-10">
+            <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"></path></svg>
+            <h1 class="text-2xl font-bold">EyeCare Assistant</h1>
+        </header>
+
+        <!-- Page Content Area -->
+        <main id="page-content" class="flex-grow p-4 overflow-y-auto pb-20">
+
+            <!-- ======================= -->
+            <!-- PATIENT DETAILS PAGE    -->
+            <!-- ======================= -->
+            <div id="login-page" class="page space-y-6">
+                <h2 class="text-2xl font-bold text-gray-800">Patient Details</h2>
+                <p class="text-gray-600">
+                    Please enter your details to get started.
+                </p>
+                <form id="login-form" class="space-y-4">
+                    <div>
+                        <label for="patient-name" class="block text-sm font-medium text-gray-700">Full Name</label>
+                        <input type="text" id="patient-name" name="patient-name" required
+                               class="mt-1 block w-full px-4 py-3 border border-gray-300 rounded-lg shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500">
+                    </div>
+                    <div>
+                        <label for="patient-mobile" class="block text-sm font-medium text-gray-700">Mobile Number</label>
+                        <input type="tel" id="patient-mobile" name="patient-mobile" required
+                               class="mt-1 block w-full px-4 py-3 border border-gray-300 rounded-lg shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500">
+                    </div>
+                    
+                    <p id="login-error" class="text-sm text-red-600"></p>
+
+                    <button type="submit" 
+                            class="w-full bg-blue-600 text-white font-semibold py-3 px-6 rounded-lg shadow-lg hover:bg-blue-700 transition duration-300 flex items-center justify-center">
+                        Continue
+                    </button>
+                </form>
+            </div>
+
+            <!-- ======================= -->
+            <!-- HOME PAGE               -->
+            <!-- ======================= -->
+            <div id="home" class="page space-y-6 hidden"> <!-- Now hidden by default -->
+                <h2 class="text-2xl font-bold text-gray-800">Welcome!</h2>
+                <p class="text-gray-600">
+                    I'm your virtual EyeCare Assistant. I'm here to help you understand eye symptoms.
+                </p>
+
+                <!-- Disclaimer Card - REMOVED -->
+
+                <div class="pt-4">
+                    <button onclick="showPage('symptom-checker')" class="w-full bg-blue-600 text-white font-semibold py-4 px-6 rounded-lg shadow-lg hover:bg-blue-700 transition duration-300 text-left flex items-center justify-between">
+                        <div>
+                            <h4 class="text-lg">Start Eye Symptom Checker</h4>
+                            <p class="font-normal text-sm">Ask me about your symptoms.</p>
+                        </div>
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path></svg>
+                    </button>
+                </div>
+            </div>
+
+            <!-- ======================= -->
+            <!-- SYMPTOM CHECKER PAGE    -->
+            <!-- ======================= -->
+            <!-- Updated layout to be a full-height flex column -->
+            <div id="symptom-checker" class="page hidden flex flex-col h-[calc(100vh-170px)]">
+                <h2 class="text-2xl font-bold text-gray-800 mb-4 shrink-0">Eye Symptom Checker</h2>
+                
+                <!-- Chat container, set to grow and scroll -->
+                <div id="chat-container" class="chat-container bg-gray-50 flex-grow rounded-lg shadow-inner overflow-y-auto p-4 space-y-4">
+                    <!-- Chat messages will be dynamically inserted here -->
+                </div>
+                
+                <!-- NEW: Voice Input Area -->
+                <div id="voice-input-container" class="mt-4 flex flex-col items-center shrink-0 h-28">
+                    <button id="mic-button" class="bg-blue-600 text-white w-20 h-20 rounded-full shadow-lg flex items-center justify-center transition-all duration-300 transform active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed">
+                        <!-- Mic Icon -->
+                        <svg id="mic-icon" class="w-10 h-10" fill="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M12 14c1.66 0 2.99-1.34 2.99-3L15 5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zM11 5c0-1.1.9-2 2-2s2 .9 2 2v6c0 1.1-.9 2-2 2s-2-.9-2-2V5zM17 11c0 .55-.45 1-1 1s-1-.45-1-1V5c0-.55.45-1 1-1s1 .45 1 1v6zM12 16.5c-2.49 0-4.5-2.01-4.5-4.5H5c0 3.53 2.61 6.43 6 6.92V21h2v-2.58c3.39-.49 6-3.39 6-6.92h-2.5c0 2.49-2.01 4.5-4.5 4.5z"></path></svg>
+                        <!-- Loading/Processing Spinner (hidden by default) -->
+                        <svg id="mic-processing" class="animate-spin w-10 h-10 hidden" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                        </svg>
+                    </button>
+                    <p id="mic-status" class="text-sm text-gray-500 mt-2 h-4">Tap to Speak</p>
+                </div>
+
+            </div>
+
+        </main>
+
+        <!-- ======================= -->
+        <!-- BOTTOM NAVIGATION       -->
+        <!-- ======================= -->
+        <!-- Added id="bottom-nav" and class="hidden" -->
+        <nav id="bottom-nav" class="bg-white border-t border-gray-200 w-full max-w-lg mx-auto fixed bottom-0 z-10 grid grid-cols-2 hidden">
+            <button data-page="home" class="nav-btn p-4 flex flex-col items-center justify-center text-gray-600 hover:bg-gray-50 active">
+                <svg class="w-6 h-6 mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6-4a1 1 0 001-1v-1a1 1 0 10-2 0v1a1 1 0 001 1z"></path></svg>
+                <span class="text-xs font-medium">Home</span>
+            </button>
+            <button data-page="symptom-checker" class="nav-btn p-4 flex flex-col items-center justify-center text-gray-600 hover:bg-gray-50">
+                <svg class="w-6 h-6 mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11a7 7 0 01-14 0m14 0a7 7 0 00-14 0m14 0H5m14 0v4m0 0a2 2 0 01-2 2h-2a2 2 0 01-2-2v-4m0 0a2 2 0 00-2-2h-2a2 2 0 00-2 2v4m0 0a2 2 0 01-2 2H5a2 2 0 01-2-2v-4m0 0V5a2 2 0 012-2h10a2 2 0 012 2v2"></path></svg>
+                <span class="text-xs font-medium">Symptom Check</span>
+            </button>
+        </nav>
+    </div>
+
+    <!-- Hidden audio player for TTS -->
+    <audio id="tts-audio-player" class="hidden"></audio>
+
+    <!-- ======================= -->
+    <!-- JAVASCRIPT LOGIC          -->
+    <!-- ======================= -->
+    <script>
+        // --- DATA ---
+        
+        // The static question tree has been removed.
+        // We will now use the Gemini API.
+
+        // --- GEMINI API CONFIG ---
+        // 3. PASTE YOUR NEW KEY HERE
+        // You MUST replace the placeholder text with your own Google AI API Key
+        const apiKey = "AIzaSyAdHwF9hszyOdKn_Dj8plj_PANvAIuK9FM"; 
+        const genAIApiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`;
+        
+        // NEW: TTS API URL
+        const ttsApiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${apiKey}`;
+        
+        // --- FIREBASE & APP STATE ---
+        let app, auth, db;
+        let userId;
+        
+        // 1. Set your App ID here. Make it a simple, unique string.
+        // (This replaces the need for the __app_id global variable)
+        const appId = 'my-eyecare-app'; // <-- Set based on your projectId
+
+
+        // --- APP LOGIC ---
+
+        // DOM Element Selectors
+        const pages = document.querySelectorAll('.page');
+        const navButtons = document.querySelectorAll('.nav-btn');
+        const chatContainer = document.getElementById('chat-container');
+        
+        // Remove old chat form selectors
+        // const chatForm = document.getElementById('chat-form');
+        // const chatInput = document.getElementById('chat-input');
+        
+        // NEW: Voice UI Selectors
+        const micButton = document.getElementById('mic-button');
+        const micStatus = document.getElementById('mic-status');
+        const micIcon = document.getElementById('mic-icon');
+        const micProcessing = document.getElementById('mic-processing');
+        const ttsAudioPlayer = document.getElementById('tts-audio-player');
+
+        const loginForm = document.getElementById('login-form');
+        const loginError = document.getElementById('login-error');
+        const bottomNav = document.getElementById('bottom-nav');
+        
+        let chatHistory = []; // Stores the conversation
+        let chatInitialized = false; // Tracks if the welcome message has been sent
+        
+        // NEW: Speech API State
+        const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+        let recognition;
+        let isListening = false;
+        let isProcessing = false; // Is AI or TTS working?
+
+        /**
+         * Page Navigation
+         */
+        function showPage(pageId) {
+            pages.forEach(page => page.classList.add('hidden'));
+            const targetPage = document.getElementById(pageId);
+            if (targetPage) {
+                targetPage.classList.remove('hidden');
+            }
+            
+            navButtons.forEach(btn => {
+                btn.classList.toggle('active', btn.dataset.page === pageId);
+            });
+
+            // Initialize chat when switching to the symptom checker page
+            if (pageId === 'symptom-checker' && !chatInitialized) {
+                initializeChat();
+            }
+        }
+
+        /**
+         * Checks if the user has a profile. If so, shows the app. If not, shows the login page.
+         */
+        async function checkUserProfile() {
+            if (!userId) return; // Wait for auth
+            
+            const userDocRef = window.firebase.doc(db, 'artifacts', appId, 'users', userId, 'user_data', 'profile');
+            
+            try {
+                const docSnap = await window.firebase.getDoc(userDocRef);
+                if (docSnap.exists()) {
+                    // User profile exists, show the main app
+                    bottomNav.classList.remove('hidden');
+                    showPage('home');
+                } else {
+                    // No profile, show the login page
+                    bottomNav.classList.add('hidden');
+                    showPage('login-page');
+                }
+            } catch (error) {
+                console.error("Error checking user profile:", error);
+                loginError.textContent = "Could not check user profile. Please try again.";
+                showPage('login-page');
+            }
+        }
+
+        /**
+         * Initializes the chat with a welcome message from the assistant.
+         */
+        async function initializeChat() {
+            const welcomeMessage = "Hello! I'm your EyeCare Assistant. Describe your symptoms or ask me a question about eye health. \n\n**If this is an emergency, please call 8447877301.**";
+            addChatMessage(welcomeMessage, 'doctor');
+            chatInitialized = true;
+            
+            // Auto-speak the welcome message
+            try {
+                updateMicButtonState('processing'); // Show spinner while getting welcome audio
+                const audioData = await getTTSAudio("Hello! I'm your EyeCare Assistant. To start, please tap the microphone and describe your symptoms.");
+                await playAudio(audioData);
+                updateMicButtonState('idle'); // Back to idle after playing
+            } catch (error) {
+                console.error("Error playing welcome message:", error);
+                updateMicButtonState('idle'); // Ensure button is usable even if TTS fails
+            }
+        }
+
+        /**
+         * NEW: Handles the full voice-to-voice interaction.
+         * @param {string} userQuery - The text transcribed from the user's speech.
+         */
+        async function handleVoiceQuery(userQuery) {
+            if (!userQuery) return;
+
+            // 1. Add user's message to chat
+            addChatMessage(userQuery, 'patient');
+
+            // 2. Show "typing" indicator in chat
+            showLoadingIndicator(true);
+
+            // 3. Get AI text response
+            try {
+                const aiResponse = await getAIResponse(userQuery); // This is {text, sources}
+                
+                // 4. Remove "typing" indicator
+                showLoadingIndicator(false);
+                
+                // 5. Add AI's text message to chat
+                addChatMessage(aiResponse.text, 'doctor', aiResponse.sources);
+
+                // 6. Get AI audio response
+                // We strip sources from the spoken text for a cleaner audio reply.
+                const audioData = await getTTSAudio(aiResponse.text);
+
+                // 7. Play the audio. updateMicButtonState is handled by the 'ended' event.
+                await playAudio(audioData);
+
+            } catch (error) {
+                console.error("Error in AI/TTS pipeline:", error);
+                showLoadingIndicator(false);
+                addChatMessage("I'm sorry, I seem to be having trouble connecting. Please try again later.", 'doctor');
+                updateMicButtonState('idle');
+            }
+        }
+
+        /**
+         * Handles the submission of the login/patient details form.
+         */
+        async function handleLoginSubmit(event) {
+            event.preventDefault();
+            const patientName = document.getElementById('patient-name').value.trim();
+            const patientMobile = document.getElementById('patient-mobile').value.trim();
+
+            if (!patientName || !patientMobile) {
+                loginError.textContent = 'Please fill out all fields.';
+                return;
+            }
+
+            if (!userId) {
+                loginError.textContent = 'Authentication not ready. Please wait...';
+                return;
+            }
+
+            loginError.textContent = ''; // Clear error
+
+            // Save data to Firestore
+            const userDocRef = window.firebase.doc(db, 'artifacts', appId, 'users', userId, 'user_data', 'profile');
+            
+            try {
+                await window.firebase.setDoc(userDocRef, {
+                    name: patientName,
+                    mobile: patientMobile,
+                    createdAt: new Date().toISOString()
+                });
+
+                // Success! Show the main app.
+                bottomNav.classList.remove('hidden');
+                showPage('home');
+
+            } catch (error) {
+                console.error("Error saving user profile:", error);
+                loginError.textContent = "Failed to save details. Please try again.";
+            }
+        }
+
+        /**
+         * Fetches a text response from the Gemini Chat API.
+         */
+        async function getAIResponse(userQuery) {
+            if (apiKey === "PASTE_YOUR_GOOGLE_AI_API_KEY_HERE" || !apiKey) {
+                return { text: "AI service is not configured. (Error: API_KEY_MISSING)", sources: [] };
+            }
+
+            const systemPrompt = `
+You are an AI-powered EyeCare Triage Assistant. Your role is to provide helpful, general information about eye symptoms and conditions by having a conversation with the user.
+
+**CRITICAL SAFETY RULES:**
+1.  **NOT A DOCTOR:** You are NOT a medical professional. You cannot diagnose conditions or provide treatment plans.
+2.  **PRIORITIZE EMERGENCIES:** If a user mentions symptoms of a medical emergency at **ANY** point (like **sudden vision loss, severe eye pain, seeing flashes of light, a 'curtain' over vision, chemical splash in eye, or major head trauma**), your FIRST AND ONLY action is to **STOP** the conversation and **advise them to seek immediate medical attention by calling 8447877301.**
+3.  **DO NOT ADD A DISCLAIMER.** Your responses should be direct.
+4.  **BE CONCISE:** Your spoken responses should be clear and concise.
+
+**CONVERSATIONAL FLOW (MANDATORY):**
+You **MUST** follow this multi-step process:
+
+**STEP 1: GATHER INITIAL INFORMATION**
+When the user provides their **initial symptom** (e.g., "my eye is red and itchy"), do **NOT** give an answer or explanation immediately.
+Instead, you **MUST** respond by asking **only ONE** relevant follow-up question.
+(e.g., "I'm sorry to hear that. When did you first notice the redness?")
+
+**STEP 2: CONTINUE GATHERING (ONE-BY-ONE)**
+After the user answers your first question, ask **another single follow-up question** to get more details.
+Continue this one-by-one conversational style for a **maximum of 3-4 questions total**.
+Your questions should be designed to gather key information about:
+* **Onset, Duration, and Progress**
+* **Specifics of the Symptom** (pain, discharge, vision changes)
+* **Key Relevant History** (contacts, allergies, injury)
+
+**STEP 3: SUMMARIZE**
+**Only after** you have gathered sufficient information (after 3-4 questions), you will then provide a final summary.
+
+This summary MUST:
+1.  Start by summarizing the key symptoms the user told you (e.g., "Okay, so just to confirm, you've had a red, itchy right eye for two days, it's watery, and you recently started a new allergy medication.")
+2.  Use Google Search grounding (the \`tools\` provided) to explain what these symptoms *might* commonly be associated with (e.g., "Red, itchy, and watery eyes are often related to allergies (allergic conjunctivitis) or viral conjunctivitis...").
+3.  Provide a clear recommendation on **urgency** (e.g., "Based on what you've said, this does not sound like an immediate emergency, but it's best to get it checked out in the next 1-2 days," or "This sounds non-urgent, but you should monitor it.").
+4.  **ALWAYS** conclude by advising them to **make an appointment with Dr Mandar Kadav at 8447877301** for a proper evaluation, as you are not a doctor and cannot provide a diagnosis.
+`;
+
+            // Add user query to internal history
+            chatHistory.push({ role: "user", parts: [{ text: userQuery }] });
+
+            const payload = {
+                contents: chatHistory,
+                systemInstruction: {
+                    parts: [{ text: systemPrompt }]
+                },
+                tools: [{ "google_search": {} }] // Enable Google Search grounding
+            };
+
+            const response = await fetchWithRetry(genAIApiUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+
+            if (!response.ok) throw new Error(`API request failed with status ${response.status}`);
+            
+            const result = await response.json();
+            const candidate = result.candidates?.[0];
+
+            if (!candidate || !candidate.content?.parts?.[0]?.text) {
+                throw new Error("Invalid response structure from API.");
+            }
+
+            const aiText = candidate.content.parts[0].text;
+            chatHistory.push({ role: "model", parts: [{ text: aiText }] });
+
+            let sources = [];
+            const groundingMetadata = candidate.groundingMetadata;
+            if (groundingMetadata && groundingMetadata.groundingAttributions) {
+                sources = groundingMetadata.groundingAttributions
+                    .map(attr => (attr.web?.uri ? { uri: attr.web.uri, title: attr.web.title } : null))
+                    .filter(Boolean);
+            }
+            
+            return { text: aiText, sources: sources };
+        }
+
+        /**
+         * NEW: Fetches audio data from the Gemini TTS API.
+         * @param {string} textToSpeak - The text to be converted to speech.
+         * @returns {Promise<string>} - A base64 encoded string of the audio data.
+         */
+        async function getTTSAudio(textToSpeak) {
+            // Simple strip of markdown for cleaner speech
+            const cleanText = textToSpeak
+                .replace(/\*\*(.*?)\*\*/g, '$1') // Remove bold
+                .replace(/\[.*?\]\(.*?\)/g, ''); // Remove links
+
+            const payload = {
+                contents: [{
+                    parts: [{ text: `Say in a clear, friendly, and professional tone: ${cleanText}` }]
+                }],
+                generationConfig: {
+                    responseModalities: ["AUDIO"],
+                    speechConfig: {
+                        voiceConfig: {
+                            prebuiltVoiceConfig: { voiceName: "Kore" } // A firm, clear voice
+                        }
+                    }
+                },
+                model: "gemini-2.5-flash-preview-tts"
+            };
+
+            const response = await fetchWithRetry(ttsApiUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+
+            if (!response.ok) throw new Error(`TTS API request failed with status ${response.status}`);
+
+            const result = await response.json();
+            const part = result?.candidates?.[0]?.content?.parts?.[0];
+            const audioData = part?.inlineData?.data;
+
+            if (!audioData) throw new Error("No audio data received from TTS API.");
+            
+            return audioData;
+        }
+
+        /**
+         * Simple fetch wrapper with exponential backoff.
+         */
+        async function fetchWithRetry(url, options, retries = 3, delay = 1000) {
+            for (let i = 0; i < retries; i++) {
+                try {
+                    const response = await fetch(url, options);
+                    if (response.status === 429 || response.status >= 500) {
+                        throw new Error(`Retryable status: ${response.status}`);
+                    }
+                    return response;
+                } catch (error) {
+                    if (i === retries - 1) throw error;
+                    await new Promise(resolve => setTimeout(resolve, delay * Math.pow(2, i)));
+                }
+            }
+        }
+
+        /**
+         * Adds a new message to the chat container.
+         * @param {string} text - The message content (can be HTML).
+         * @param {'patient' | 'doctor'} sender - The sender of the message.
+         * @param {Array<{uri: string, title: string}>} [sources] - Optional array of source objects.
+         */
+        function addChatMessage(text, sender, sources = []) {
+            const messageDiv = document.createElement('div');
+            messageDiv.className = 'chat-message';
+            
+            if (sender === 'doctor') {
+                messageDiv.className += " p-3 rounded-lg bg-gray-200 text-gray-800 rounded-bl-none max-w-[90%]";
+                let html = text
+                    .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+                    .replace(/\n/g, '<br>');
+                
+                if (sources.length > 0) {
+                    html += '<br><br><strong class="text-sm">Sources:</strong><ul class="list-disc list-inside text-sm mt-1">';
+                    sources.forEach(source => {
+                        html += `<li><a href="${source.uri}" target="_blank" rel="noopener noreferrer">${source.title || source.uri}</a></li>`;
+                    });
+                    html += '</ul>';
+                }
+                messageDiv.innerHTML = html;
+            } else { // 'patient'
+                messageDiv.className += " p-3 rounded-lg bg-blue-600 text-white rounded-br-none max-w-[90%] self-end";
+                messageDiv.textContent = text;
+            }
+            
+            chatContainer.appendChild(messageDiv);
+            chatContainer.scrollTop = chatContainer.scrollHeight;
+        }
+
+        /**
+         * Shows or hides the loading indicator.
+         */
+        function showLoadingIndicator(show) {
+            const loadingId = 'loading-indicator';
+            let loadingEl = document.getElementById(loadingId);
+
+            if (show) {
+                if (loadingEl) return;
+                loadingEl = document.createElement('div');
+                loadingEl.id = loadingId;
+                loadingEl.className = "p-3 rounded-lg bg-gray-200 text-gray-800 rounded-bl-none max-w-[25%] flex space-x-1";
+                loadingEl.innerHTML = `
+                    <div class="w-2 h-2 bg-gray-500 rounded-full loading-dot"></div>
+                    <div class="w-2 h-2 bg-gray-500 rounded-full loading-dot"></div>
+                    <div class="w-2 h-2 bg-gray-500 rounded-full loading-dot"></div>
+                `;
+                chatContainer.appendChild(loadingEl);
+                chatContainer.scrollTop = chatContainer.scrollHeight;
+            } else {
+                if (loadingEl) {
+                    loadingEl.remove();
+                }
+            }
+        }
+        
+        // --- NEW: VOICE AND AUDIO HELPER FUNCTIONS ---
+
+        /**
+         * Initializes the SpeechRecognition API.
+         */
+        function initializeSpeechRecognition() {
+            if (!SpeechRecognition) {
+                console.error("Speech Recognition not supported in this browser.");
+                updateMicButtonState('error', 'Voice input is not supported on this browser.');
+                return;
+            }
+
+            recognition = new SpeechRecognition();
+            recognition.continuous = false; // Stop after first phrase
+            recognition.interimResults = false; // We only want the final result
+            recognition.lang = 'en-US';
+
+            // Event Handlers
+            recognition.onstart = () => {
+                isListening = true;
+                updateMicButtonState('listening');
+            };
+
+            recognition.onresult = (event) => {
+                const userQuery = event.results[0][0].transcript;
+                isListening = false;
+                updateMicButtonState('processing'); // Now, process the query
+                handleVoiceQuery(userQuery);
+            };
+
+            recognition.onend = () => {
+                isListening = false;
+                if (!isProcessing) { // Only go idle if we're not processing
+                    updateMicButtonState('idle');
+                }
+            };
+
+            recognition.onerror = (event) => {
+                console.error("Speech recognition error:", event.error);
+                isListening = false;
+                let errorMsg = 'Tap to Speak';
+                if (event.error === 'no-speech') errorMsg = 'I didn\'t hear that. Try again.';
+                if (event.error === 'audio-capture') errorMsg = 'Mic access denied.';
+                if (event.error === 'not-allowed') errorMsg = 'Mic access denied.';
+                updateMicButtonState('error', errorMsg);
+            };
+        }
+
+        /**
+         * Toggles the listening state.
+         */
+        function toggleListening() {
+            if (isListening) {
+                recognition.stop();
+                isListening = false;
+                updateMicButtonState('idle');
+            } else if (!isProcessing) {
+                try {
+                    recognition.start();
+                } catch (e) {
+                    console.error("Mic start error (already started?):", e);
+                }
+            }
+        }
+
+        /**
+         * Updates the microphone button UI based on state.
+         * @param {'idle' | 'listening' | 'processing' | 'error'} state
+         * @param {string} [message] - Optional message for status.
+         */
+        function updateMicButtonState(state, message = '') {
+            isProcessing = (state === 'processing');
+            isListening = (state === 'listening');
+            
+            // Icon state
+            micIcon.classList.toggle('hidden', state === 'processing');
+            micProcessing.classList.toggle('hidden', state !== 'processing');
+            
+            // Button animation and state
+            micButton.classList.toggle('mic-listening', state === 'listening');
+            micButton.disabled = (state === 'processing');
+
+            // Status text
+            if (message) {
+                micStatus.textContent = message;
+            } else {
+                switch (state) {
+                    case 'idle':
+                        micStatus.textContent = 'Tap to Speak';
+                        break;
+                    case 'listening':
+                        micStatus.textContent = 'Listening...';
+                        break;
+                    case 'processing':
+                        micStatus.textContent = 'Thinking...';
+                        break;
+                    case 'error':
+                        micStatus.textContent = 'Error. Tap to retry.';
+                        break;
+                }
+            }
+        }
+
+        /**
+         * Plays the base64 encoded audio data.
+         * @param {string} base64Data - Base64 encoded PCM data from API.
+         * @returns {Promise<void>}
+         */
+        function playAudio(base64Data) {
+            return new Promise((resolve, reject) => {
+                try {
+                    const pcmData = base64ToArrayBuffer(base64Data);
+                    // Gemini TTS API returns audio at 24000Hz sample rate
+                    const wavBlob = pcmToWav(new Int16Array(pcmData), 24000);
+                    const audioUrl = URL.createObjectURL(wavBlob);
+                    
+                    ttsAudioPlayer.src = audioUrl;
+                    
+                    // When audio finishes, set state back to idle
+                    ttsAudioPlayer.onended = () => {
+                        updateMicButtonState('idle');
+                        URL.revokeObjectURL(audioUrl); // Clean up
+                        resolve();
+                    };
+
+                    ttsAudioPlayer.onerror = (e) => {
+                        console.error("Audio playback error:", e);
+                        updateMicButtonState('idle'); // Set idle even on error
+                        reject(e);
+                    };
+
+                    ttsAudioPlayer.play();
+                } catch (error) {
+                    console.error("Error processing audio:", error);
+                    updateMicButtonState('idle');
+                    reject(error);
+                }
+            });
+        }
+
+        /**
+         * Converts a base64 string to an ArrayBuffer.
+         */
+        function base64ToArrayBuffer(base64) {
+            const binaryString = window.atob(base64);
+            const len = binaryString.length;
+            const bytes = new Uint8Array(len);
+            for (let i = 0; i < len; i++) {
+                bytes[i] = binaryString.charCodeAt(i);
+            }
+            return bytes.buffer;
+        }
+
+        /**
+         * Converts raw PCM16 data to a WAV file Blob.
+         * @param {Int16Array} pcmData - The raw audio data.
+         * @param {number} sampleRate - The sample rate (e.g., 24000).
+         * @returns {Blob}
+         */
+        function pcmToWav(pcmData, sampleRate) {
+            const numChannels = 1;
+            const bitsPerSample = 16;
+            const bytesPerSample = bitsPerSample / 8;
+            const dataSize = pcmData.length * bytesPerSample;
+            
+            const buffer = new ArrayBuffer(44 + dataSize);
+            const view = new DataView(buffer);
+
+            // RIFF header
+            writeString(view, 0, 'RIFF');
+            view.setUint32(4, 36 + dataSize, true); // file-size - 8
+            writeString(view, 8, 'WAVE');
+            
+            // fmt chunk
+            writeString(view, 12, 'fmt ');
+            view.setUint32(16, 16, true); // chunk-size
+            view.setUint16(20, 1, true); // audio-format (1 = PCM)
+            view.setUint16(22, numChannels, true);
+            view.setUint32(24, sampleRate, true);
+            view.setUint32(28, sampleRate * numChannels * bytesPerSample, true); // byte-rate
+            view.setUint16(32, numChannels * bytesPerSample, true); // block-align
+            view.setUint16(34, bitsPerSample, true);
+            
+            // data chunk
+            writeString(view, 36, 'data');
+            view.setUint32(40, dataSize, true);
+
+            // Write PCM data
+            for (let i = 0; i < pcmData.length; i++) {
+                view.setInt16(44 + i * 2, pcmData[i], true);
+            }
+
+            return new Blob([view], { type: 'audio/wav' });
+        }
+
+        /**
+* Helper to write a string to a DataView.
+*/
+        function writeString(view, offset, string) {
+            for (let i = 0; i < string.length; i++) {
+                view.setUint8(offset + i, string.charCodeAt(i));
+            }
+        }
+
+
+        // --- INITIALIZATION ---
+        
+        document.addEventListener('DOMContentLoaded', () => {
+            
+            // --- Initialize Firebase ---
+
+            // 2. Paste your Firebase Config object here
+            // You get this from your Firebase project settings (click </>)
+            // (This replaces the need for the __firebase_config global variable)
+            const firebaseConfig = {
+                apiKey: "AIzaSyBgq1dO3fJkzxUJs7fhoR_BlkhhItxn2HQ",
+                authDomain: "my-eyecare-app.firebaseapp.com",
+                projectId: "my-eyecare-app",
+                storageBucket: "my-eyecare-app.firebasestorage.app",
+                messagingSenderId: "505103559349",
+                appId: "1:505103559349:web:1ff5de198c6b0d38896cfc",
+                measurementId: "G-SSC051GZ4L"
+            }; // <-- Config object pasted in
+
+            // Check if config is still just placeholders
+            if (firebaseConfig.apiKey === "YOUR_API_KEY") {
+                console.warn("Firebase config is not set. Please paste your config object into the script.");
+                document.getElementById('page-content').innerHTML = 
+                    '<div class="p-4 text-red-700 bg-red-100 rounded-lg">Error: Firebase configuration is missing. Please edit this file to add your `firebaseConfig`.</div>';
+                return;
+            }
+
+            try {
+                app = window.firebase.initializeApp(firebaseConfig);
+                auth = window.firebase.getAuth(app);
+                db = window.firebase.getFirestore(app);
+                window.firebase.setLogLevel('Debug');
+                
+                // --- Firebase Auth ---
+                window.firebase.onAuthStateChanged(auth, async (user) => {
+                    if (user) {
+                        // User is signed in.
+                        userId = user.uid;
+                        console.log("Firebase Auth Success. UserID:", userId);
+                        await checkUserProfile(); // Check if they have a profile
+                    } else {
+                        // User is signed out. Sign them in.
+                        console.log("No user. Attempting anonymous sign-in...");
+                        try {
+                            // Since the 'Globals' panel is not available, we will always
+                            // sign in anonymously.
+                            await window.firebase.signInAnonymously(auth);
+                        } catch (error) {
+                            console.error("Anonymous Sign-In Error:", error);
+                            // Add specific error handling for the most common setup issue
+                            if (error.code === 'auth/configuration-not-found') {
+                                loginError.textContent = "Error: Please enable 'Anonymous Sign-In' in your Firebase Authentication > Sign-in method console.";
+                            } else {
+                                loginError.textContent = "Error connecting to service. Please refresh.";
+                            }
+                        }
+                    }
+                });
+
+            } catch (error) {
+                console.error("Firebase Init Error:", error);
+                document.getElementById('page-content').innerHTML = 
+                    '<div class="p-4 text-red-700 bg-red-100 rounded-lg">Error: Could not initialize app. Please check your connection or contact support.</div>';
+                return;
+            }
+
+            // Setup navigation
+            navButtons.forEach(button => {
+                button.addEventListener('click', () => {
+                    showPage(button.dataset.page);
+                });
+            });
+
+            // NEW: Setup speech recognition
+            if (SpeechRecognition) {
+                initializeSpeechRecognition();
+                micButton.addEventListener('click', toggleListening);
+            } else {
+                updateMicButtonState('error', 'Voice not supported.');
+                micButton.disabled = true;
+            }
+
+            // Setup login form listener
+            loginForm.addEventListener('submit', handleLoginSubmit);
+            
+            // Initial render
+            // showPage('home'); // This is now handled by checkUserProfile()
+        });
+
+    </script>
+</body>
+</html>
+
